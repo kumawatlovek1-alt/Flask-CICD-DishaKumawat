@@ -1,29 +1,28 @@
-# Flask Backend (`Flask-CICD-DishaKumawat`)
+# Flask Backend – Jenkins CI/CD
 
-Python Flask REST API for the Jenkins CI/CD Pipeline college assignment, running on **Port 5000** and managed in production via `systemd` + `gunicorn`.
+Python Flask REST API deployed using Jenkins and Docker.
+
+## Application Details
+
+- Repository: Flask-CICD-DishaKumawat
+- Host Port: 5001
+- Container Port: 5000
+- Docker Image: dishakumawat/flask-backend
+- Docker Container: ci-flask-backend
+- Docker Network: jenkins-cicd-net
 
 ## Endpoints
 
 | Method | Route | Description |
-| :--- | :--- | :--- |
-| `GET` | `/` | Returns backend status, version, port, and available endpoints |
-| `GET` | `/health` | Returns JSON health status (`"healthy"`) and uptime |
-| `GET` | `/api/message` | Returns welcome message consumed by the Express frontend |
+|---|---|---|
+| GET | `/` | Returns backend application status |
+| GET | `/health` | Returns application health status |
+| GET | `/api/message` | Returns welcome message for Express frontend |
 
-## Run Locally (Ubuntu / macOS)
+## Run Locally
 
 ```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-python app.py
-```
-
-## Run Locally (Windows PowerShell)
-
-```powershell
 python -m venv venv
-.\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python app.py
 ```
@@ -34,10 +33,35 @@ python app.py
 pytest -v test_app.py
 ```
 
-## Verify Locally
+Automated test result: 3 passed, 0 failed.
 
-```bash
-curl http://127.0.0.1:5000/
-curl http://127.0.0.1:5000/health
-curl http://127.0.0.1:5000/api/message
-```
+## Docker Deployment
+
+The Jenkins pipeline builds the Flask Docker image and deploys the container.
+
+- Docker image: `dishakumawat/flask-backend:latest`
+- Container name: `ci-flask-backend`
+- Container port: `5000`
+- Host port: `5001`
+
+## Jenkins CI/CD Stages
+
+1. Checkout source code from GitHub
+2. Install Python dependencies
+3. Run automated tests
+4. Build Docker image
+5. Prepare Docker network
+6. Deploy Flask container
+7. Verify application health
+
+## Verification
+
+Application: http://localhost:5001/
+
+Health check: http://localhost:5001/health
+
+API message: http://localhost:5001/api/message
+
+## Deployment Environment
+
+The application was deployed locally using Jenkins, Docker Desktop and Windows. AWS EC2 deployment is not included in the completed setup.
