@@ -1,24 +1,23 @@
+
 pipeline {
     agent any
 
     environment {
-        APP_DIR      = '/var/www/flask-backend'
-        VENV_DIR     = '/var/www/flask-backend/venv'
-        SERVICE_NAME = 'flask-backend'
-        HEALTH_URL   = 'http://127.0.0.1:5000/health'
+        IMAGE_NAME = 'dishakumawat/flask-backend'
+        CONTAINER_NAME = 'ci-flask-backend'
+        NETWORK_NAME = 'jenkins-cicd-net'
     }
 
     stages {
         stage('Checkout Source Code') {
             steps {
-                echo 'Checking out Flask backend source code from GitHub...'
+                echo 'Checking out Flask backend from GitHub...'
                 checkout scm
             }
         }
 
         stage('Install Python Dependencies') {
             steps {
-                echo 'Setting up Python virtual environment and installing dependencies...'
                 sh '''
                     python3 -m venv .venv
                     .venv/bin/pip install --upgrade pip
@@ -29,52 +28,68 @@ pipeline {
 
         stage('Run Automated Tests') {
             steps {
-                echo 'Running pytest automated test suite...'
+                echo 'Running Flask tests...'
                 sh '''
                     .venv/bin/pytest -v test_app.py
                 '''
             }
         }
 
-        stage('Deploy Application') {
+        stage('Build Docker Image') {
             steps {
-                echo "Deploying Flask application to ${APP_DIR}..."
+                echo 'Building Flask Docker image...'
                 sh '''
-                    mkdir -p ${APP_DIR}
-                    cp app.py requirements.txt test_app.py ${APP_DIR}/
-                    if [ ! -d "${VENV_DIR}" ]; then
-                        python3 -m venv ${VENV_DIR}
-                    fi
-                    ${VENV_DIR}/bin/pip install --upgrade pip
-                    ${VENV_DIR}/bin/pip install -r ${APP_DIR}/requirements.txt
+                    docker build \
+                      -t ${IMAGE_NAME}:${BUILD_NUMBER} \
+                      -t ${IMAGE_NAME}:latest .
                 '''
             }
         }
 
-        stage('Restart Flask Service') {
+        stage('Prepare Docker Network') {
             steps {
-                echo "Restarting systemd service: ${SERVICE_NAME}..."
                 sh '''
-                    sudo /bin/systemctl restart ${SERVICE_NAME}
-                    sudo /bin/systemctl is-active --quiet ${SERVICE_NAME}
+                    docker network inspect ${NETWORK_NAME} >/dev/null 2>&1 || \
+                    docker network create ${NETWORK_NAME}
                 '''
             }
         }
 
-        stage('Verify Health') {
+        stage('Deploy Flask Container') {
             steps {
-                echo "Verifying Flask health endpoint at ${HEALTH_URL}..."
+                echo 'Deploying Flask application using Docker...'
                 sh '''
-                    for i in 1 2 3 4 5; do
-                        if curl -fsS ${HEALTH_URL} | grep -q '"healthy"'; then
-                            echo "Health check passed on attempt $i!"
-                            curl -s ${HEALTH_URL}
+                    docker rm -f ${CONTAINER_NAME} || true
+
+                    docker run -d \
+                      --name ${CONTAINER_NAME} \
+                      --network ${NETWORK_NAME} \
+                      --network-alias flask-backend \
+                      -p 5001:5000 \
+                      -e PORT=5000 \
+                      -e APP_NAME=flask-backend \
+                      -e APP_VERSION=${BUILD_NUMBER} \
+                      ${IMAGE_NAME}:${BUILD_NUMBER}
+                '''
+            }
+        }
+
+        stage('Verify Application Health') {
+            steps {
+                echo 'Checking Flask health endpoint...'
+                sh '''
+                    for i in 1 2 3 4 5 6 7 8 9 10; do
+                        if docker exec ${CONTAINER_NAME} python -c "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3); print(r.read().decode())"; then
+                            echo "Flask health check passed!"
                             exit 0
                         fi
-                        echo "Waiting for Flask service to become ready (attempt $i)..."
+
+                        echo "Waiting for Flask application... Attempt $i"
                         sleep 2
                     done
-                    echo "ERROR: Flask health check failed after 5 attempts."
+
+                    echo "ERROR: Flask health check failed!"
+                    docker logs ${CONTAINER_NAME}
                     exit 1
                 '''
             }
@@ -83,14 +98,17 @@ pipeline {
 
     post {
         success {
-            echo 'SUCCESS: Flask Backend pipeline completed and deployed cleanly!'
+            echo 'SUCCESS: Flask CI/CD pipeline completed!'
+            echo 'Application URL: http://localhost:5001'
         }
+
         failure {
-            echo 'FAILURE: Flask Backend pipeline failed. Check console output above for details.'
+            echo 'FAILURE: Flask CI/CD pipeline failed. Check console output.'
         }
+
         always {
-            echo 'Cleaning up workspace temporary virtual environment...'
-            sh 'rm -rf .venv'
+            sh 'rm -rf .venv || true'
+            echo 'Pipeline cleanup completed.'
         }
     }
 }
